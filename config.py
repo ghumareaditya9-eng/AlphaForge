@@ -10,7 +10,7 @@ import logging
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 # Base project directory resolved relative to this file.
 PROJECT_ROOT: Path = Path(__file__).resolve().parent
@@ -64,6 +64,21 @@ class MarketConfig:
 
 
 @dataclass(frozen=True)
+class DataConfig:
+    """Configuration for historical market data collection."""
+
+    default_symbols: Tuple[str, ...] = (
+        "RELIANCE.NS",
+        "TCS.NS",
+        "INFY.NS",
+        "HDFCBANK.NS",
+        "ICICIBANK.NS",
+    )
+    default_start_date: str = "2020-01-01"
+    default_end_date: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class BacktestConfig:
     """Default simulation assumptions for research backtests."""
 
@@ -92,6 +107,7 @@ class ProjectConfig:
 
     paths: PathConfig = field(default_factory=PathConfig)
     market: MarketConfig = field(default_factory=MarketConfig)
+    data: DataConfig = field(default_factory=DataConfig)
     backtest: BacktestConfig = field(default_factory=BacktestConfig)
     log_level: int = logging.INFO
 

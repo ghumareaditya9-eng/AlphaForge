@@ -1,13 +1,14 @@
-"""Entry point for verifying AlphaForge project initialization and imports."""
+"""Entry point for AlphaForge setup verification and market data collection."""
 
 from __future__ import annotations
 
 import importlib
 import importlib.util
 import sys
-from typing import Dict, List, Tuple
+from typing import List, Tuple
 
 from config import DEFAULT_CONFIG, setup_logging
+from src.data_loader import download_multiple_stocks
 
 CORE_MODULES: Tuple[str, ...] = (
     "src",
@@ -20,19 +21,6 @@ CORE_MODULES: Tuple[str, ...] = (
     "src.backtest",
     "src.risk_metrics",
     "src.validation",
-)
-
-REQUIRED_PACKAGES: Tuple[str, ...] = (
-    "numpy",
-    "pandas",
-    "scipy",
-    "statsmodels",
-    "matplotlib",
-    "plotly",
-    "streamlit",
-    "yfinance",
-    "pytest",
-    "jupyter",
 )
 
 
@@ -51,30 +39,67 @@ def verify_core_imports() -> List[str]:
     return failed
 
 
-def check_dependencies() -> Dict[str, bool]:
-    """Check whether required third-party packages are discoverable.
+def run_data_collection() -> int:
+    """Download historical NSE equity data and report results."""
+    logger = setup_logging(level=DEFAULT_CONFIG.log_level)
 
-    Returns:
-        Mapping of package name to availability boolean.
-    """
-    return {
-        pkg: importlib.util.find_spec(pkg) is not None for pkg in REQUIRED_PACKAGES
-    }
+    if importlib.util.find_spec("yfinance") is None:
+        logger.error(
+            "yfinance is not installed in the active Python environment. "
+            "Run 'pip install -r requirements.txt' and retry."
+        )
+        return 1
+
+    symbols = DEFAULT_CONFIG.data.default_symbols
+    start_date = DEFAULT_CONFIG.data.default_start_date
+    end_date = DEFAULT_CONFIG.data.default_end_date
+    raw_dir = DEFAULT_CONFIG.paths.raw_data_dir
+
+    logger.info(
+        "Starting market data collection for %d symbols (%s to %s)...",
+        len(symbols),
+        start_date,
+        end_date or "latest",
+    )
+
+    result = download_multiple_stocks(
+        symbols=symbols,
+        start_date=start_date,
+        end_date=end_date,
+        output_dir=raw_dir,
+        save_individual=True,
+    )
+
+    for symbol, path in result.saved_files.items():
+        df = result.datasets[symbol]
+        logger.info(
+            "Verified saved CSV: %s (%d rows, %s to %s)",
+            path,
+            len(df),
+            df["Date"].min().strftime("%Y-%m-%d"),
+            df["Date"].max().strftime("%Y-%m-%d"),
+        )
+
+    if result.failed_symbols:
+        for symbol, reason in result.failed_symbols.items():
+            logger.warning("Unavailable/failed symbol '%s': %s", symbol, reason)
+
+    logger.info(
+        "Combined multi-stock DataFrame shape: %s | Columns: %s",
+        result.combined_df.shape,
+        list(result.combined_df.columns),
+    )
+
+    return 0 if result.datasets else 1
 
 
 def main() -> int:
-    """Run project initialization checks and report environment status.
-
-    Returns:
-        Exit code: 0 if project structure and internal imports succeed, 1 otherwise.
-    """
+    """Verify project setup and execute the market data collection demo."""
     logger = setup_logging(level=DEFAULT_CONFIG.log_level)
-    logger.info("Initializing AlphaForge setup verification...")
-    logger.info("Project root: %s", DEFAULT_CONFIG.paths.root)
+    logger.info("Initializing AlphaForge...")
 
     try:
         DEFAULT_CONFIG.validate()
-        logger.info("Configuration and directory layout verified.")
     except (OSError, ValueError) as exc:
         logger.error("Configuration validation failed: %s", exc)
         return 1
@@ -83,21 +108,8 @@ def main() -> int:
     if failed_modules:
         logger.error("Core module import failures: %s", ", ".join(failed_modules))
         return 1
-    logger.info("All %d core AlphaForge modules imported successfully.", len(CORE_MODULES))
 
-    dep_status = check_dependencies()
-    missing = [pkg for pkg, available in dep_status.items() if not available]
-    if missing:
-        logger.warning(
-            "Missing third-party packages in current Python environment: %s. "
-            "Install them via 'pip install -r requirements.txt'.",
-            ", ".join(missing),
-        )
-    else:
-        logger.info("All %d required third-party packages are installed.", len(dep_status))
-
-    logger.info("AlphaForge setup verification complete.")
-    return 0
+    return run_data_collection()
 
 
 if __name__ == "__main__":
